@@ -52,3 +52,7 @@ bin/gk pull   qwen-ft && bin/gk down qwen-ft
 
 Uninstall: `./install.sh --uninstall` removes the `gk` link and agent files it wrote. To remove everything:
 also `uv tool uninstall skypilot`, and delete this folder, `~/.gpu-kit`, `~/.sky` and `~/.runpod`.
+
+## License
+
+MIT, see [LICENSE](LICENSE). SkyPilot, which gpu-kit installs, is Apache-2.0.
