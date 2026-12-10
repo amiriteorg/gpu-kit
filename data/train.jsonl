@@ -1,0 +1,12 @@
+{"messages": [{"role": "user", "content": "What is LoRA?"}, {"role": "assistant", "content": "LoRA (low-rank adaptation) fine-tunes a model by training small low-rank matrices added to its weights, leaving the original weights frozen."}]}
+{"messages": [{"role": "user", "content": "Why use a learning-rate warmup?"}, {"role": "assistant", "content": "Warmup raises the learning rate gradually at the start so early, noisy gradients don't destabilise training."}]}
+{"messages": [{"role": "user", "content": "What does gradient accumulation do?"}, {"role": "assistant", "content": "It sums gradients over several small batches before updating, simulating a larger batch on limited memory."}]}
+{"messages": [{"role": "user", "content": "When should I stop training?"}, {"role": "assistant", "content": "When validation loss stops improving; continuing past that point usually overfits."}]}
+{"messages": [{"role": "user", "content": "What is bf16?"}, {"role": "assistant", "content": "bfloat16 is a 16-bit float format with fp32's exponent range, so it trains stably at half the memory."}]}
+{"messages": [{"role": "user", "content": "What is an epoch?"}, {"role": "assistant", "content": "One full pass over the training dataset."}]}
+{"messages": [{"role": "user", "content": "Why freeze the base model?"}, {"role": "assistant", "content": "Freezing keeps the pretrained knowledge intact and cuts memory, since only the adapter weights get gradients."}]}
+{"messages": [{"role": "user", "content": "What is overfitting?"}, {"role": "assistant", "content": "Memorising the training data so well that performance on new data gets worse."}]}
+{"messages": [{"role": "user", "content": "What does max length control?"}, {"role": "assistant", "content": "The longest token sequence used in training; longer examples are truncated."}]}
+{"messages": [{"role": "user", "content": "How do I use a LoRA adapter?"}, {"role": "assistant", "content": "Load the base model, then load the adapter on top with PEFT, or merge it into the weights for deployment."}]}
+{"messages": [{"role": "user", "content": "What is a checkpoint?"}, {"role": "assistant", "content": "A saved snapshot of the training state, so a run can resume or you can keep the best version."}]}
+{"messages": [{"role": "user", "content": "What's the rank in LoRA?"}, {"role": "assistant", "content": "The size of the low-rank matrices; higher rank means more capacity and more trainable parameters."}]}

@@ -1,0 +1,9 @@
+# Not uploaded to the GPU machine.
+.git/
+outputs/
+tests/
+.claude/
+.venv/
+__pycache__/
+.env
+.env.*

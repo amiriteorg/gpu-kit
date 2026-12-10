@@ -1,0 +1,41 @@
+# LoRA fine-tune on one H100-class GPU (RunPod). Launch through gk, not sky:
+#   ./bin/gk plan   tasks/finetune-lora.yaml --hours 2
+#   ./bin/gk launch tasks/finetune-lora.yaml --name my-ft --hours 2 --approved
+# Override any env with --env KEY=VALUE, e.g. --env BASE_MODEL=meta-llama/Llama-3.1-8B-Instruct
+
+resources:
+  infra: runpod
+  # Any of these; SkyPilot picks the cheapest available. Use --gpus to force one.
+  accelerators: {H100:1, H100-SXM:1, H200-SXM:1}
+  disk_size: 200
+
+workdir: .   # the kit (or your repo) is copied to ~/sky_workdir; see .skyignore
+
+envs:
+  BASE_MODEL: Qwen/Qwen2.5-7B-Instruct
+  DATA_PATH: data/train.jsonl
+  OUTPUT_DIR: outputs
+  HF_REPO: ""        # e.g. your-hf-user/qwen7b-myft; empty = results stay on the machine until gk pull
+  EPOCHS: "1"
+  LR: "2e-4"
+  LORA_R: "16"
+  MAX_LEN: "2048"
+  BATCH: "4"
+  GRAD_ACCUM: "4"
+
+secrets:
+  HF_TOKEN: null     # passed by gk from your local Hugging Face login; never written here
+
+setup: |
+  set -euo pipefail
+  command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+  uv venv --python 3.12 ~/gk-venv
+  # torch built for CUDA 12.6: runs on drivers >= 560, which RunPod hosts have.
+  uv pip install --python ~/gk-venv/bin/python \
+    "torch==2.14.1" --index-url https://download.pytorch.org/whl/cu126
+  uv pip install --python ~/gk-venv/bin/python -r train/requirements.txt
+
+run: |
+  nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+  ~/gk-venv/bin/python train/finetune_lora.py

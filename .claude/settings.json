@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(sky launch:*)",
+      "Bash(sky exec:*)",
+      "Bash(sky start:*)",
+      "Bash(sky autostop:*)",
+      "Bash(sky jobs launch:*)",
+      "Bash(sky serve up:*)",
+      "Bash(sky serve update:*)",
+      "Bash(runpod config:*)",
+      "Bash(./bin/gk login:*)",
+      "Bash(bin/gk login:*)",
+      "Bash(*/bin/gk login:*)",
+      "Read(~/.runpod/**)",
+      "Read(~/.cache/huggingface/token)",
+      "Read(~/.cache/huggingface/stored_tokens)",
+      "Read(**/.env)",
+      "Read(**/.env.*)"
+    ]
+  }
+}

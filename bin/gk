@@ -1,0 +1,355 @@
+#!/usr/bin/env bash
+# gk: rent cloud GPUs through SkyPilot, with guardrails for AI agents.
+# Run `gk help` for commands. Rules for agents: AGENTS.md.
+set -euo pipefail
+
+GK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+GK_STATE="${GK_STATE:-$HOME/.gpu-kit}"
+LEDGER="$GK_STATE/clusters.tsv"         # name<TAB>launched_epoch<TAB>hours<TAB>idle_min<TAB>task
+HOURS_LIMIT="${GK_HOURS_LIMIT:-8}"      # longest job gk launches without --allow-long
+DEFAULT_IDLE="${GK_IDLE_MINUTES:-20}"   # minutes idle before autodown deletes the machine
+SETUP_GRACE_MIN=45                      # allowance for provisioning + setup in deadlines
+PREFIX="gk-"                            # every cluster gk launches is named gk-*
+
+SKY="${GK_SKY:-$(command -v sky || echo "$HOME/.local/bin/sky")}"
+
+die()  { printf 'gk: %s\n' "$*" >&2; exit 1; }
+note() { printf 'gk: %s\n' "$*" >&2; }
+
+sky_python() {
+  # SkyPilot's own interpreter has PyYAML; fall back to python3 for tests.
+  if [ -n "${GK_PYTHON:-}" ]; then echo "$GK_PYTHON"; return; fi
+  local real; real="$(readlink "$SKY" 2>/dev/null || echo "$SKY")"
+  local py; py="$(dirname "$real")/python"
+  if [ -x "$py" ]; then echo "$py"; else echo python3; fi
+}
+
+need_sky() { [ -x "$SKY" ] || command -v "$SKY" >/dev/null 2>&1 || die "SkyPilot is not installed: uv tool install --python 3.12 'skypilot[runpod]'"; }
+
+load_hf_token() {
+  # Export HF_TOKEN for SkyPilot's --secret without ever printing it.
+  if [ -z "${HF_TOKEN:-}" ]; then
+    local f="${HF_HOME:-$HOME/.cache/huggingface}/token"
+    if [ -s "$f" ]; then HF_TOKEN="$(tr -d '[:space:]' < "$f")"; export HF_TOKEN; fi
+  fi
+}
+
+ledger_add() { mkdir -p "$GK_STATE"; printf '%s\t%s\t%s\t%s\t%s\n' "$@" >> "$LEDGER"; }
+ledger_has() { [ -f "$LEDGER" ] && awk -F'\t' -v n="$1" '$1==n{f=1} END{exit !f}' "$LEDGER"; }
+ledger_del() { [ -f "$LEDGER" ] || return 0; awk -F'\t' -v n="$1" '$1!=n' "$LEDGER" > "$LEDGER.tmp" && mv "$LEDGER.tmp" "$LEDGER"; }
+
+live_clusters() { "$SKY" status 2>/dev/null | awk 'NR>1 && $1 ~ /^gk-/ {print $1}' | sort -u; }
+
+usage() {
+  cat <<EOF
+gk: cloud GPUs through SkyPilot, with guardrails.  (kit: $GK_ROOT)
+
+Read-only, safe any time:
+  gk doctor                     check SkyPilot, provider account, Hugging Face token
+  gk prices [GPU]               hourly prices on RunPod (default: H100, H200-SXM, B200)
+  gk plan TASK.yaml --hours H   check the task, show the max cost, dry-run (exit 3 if launch would fail)
+  gk status                     running machines, time left, overdue ones
+  gk logs NAME [--no-follow]    job output
+  gk cost                       what past and current machines cost
+
+Spends money, needs the user's yes first:
+  gk launch TASK.yaml --name NAME --hours H --approved [opts]
+
+Cleanup:
+  gk pull NAME [REMOTE_DIR] [LOCAL_DIR]   copy results back (default: outputs/ -> ./outputs/NAME)
+  gk down NAME                  delete a machine gk launched (billing stops)
+  gk reap                       delete every gk machine past its deadline
+
+For the human only (interactive):
+  gk login                      store your RunPod API key (in ~/.runpod, never shown to agents)
+
+Options for plan/launch:
+  --gpus SPEC        override the task's GPUs, e.g. H100:1, H200-SXM:1, B200:1
+  --hours H          hard limit on the job's run time (required for launch, max $HOURS_LIMIT)
+  --idle MIN         idle minutes before the machine is deleted (default $DEFAULT_IDLE)
+  --env K=V          override a task env var (repeatable)
+  --allow-long       allow --hours above $HOURS_LIMIT
+  --allow-multi-gpu  allow more than one GPU
+EOF
+}
+
+# ---------------------------------------------------------------- read-only
+
+cmd_doctor() {
+  local ok=1
+  if [ -x "$SKY" ] || command -v "$SKY" >/dev/null 2>&1; then
+    echo "ok    SkyPilot $("$SKY" --version 2>/dev/null | awk '{print $NF}') ($SKY)"
+  else
+    echo "MISS  SkyPilot: uv tool install --python 3.12 'skypilot[runpod]'"; ok=0
+  fi
+  if [ -s "$HOME/.runpod/config.toml" ]; then
+    if "$SKY" check runpod 2>&1 | grep -qiE 'runpod: *enabled'; then
+      echo "ok    RunPod account connected"
+    else
+      echo "FAIL  RunPod key present but SkyPilot rejects it; run: gk login"; ok=0
+    fi
+  else
+    echo "MISS  RunPod account: the user runs \`$GK_ROOT/bin/gk login\` in their own terminal"; ok=0
+  fi
+  if [ -n "${HF_TOKEN:-}" ] || [ -s "${HF_HOME:-$HOME/.cache/huggingface}/token" ]; then
+    echo "ok    Hugging Face token available (needed for gated models and saving results to the Hub)"
+  else
+    echo "WARN  no Hugging Face token: results can only be saved with gk pull before autodown;"
+    echo "      gated models (Llama, Gemma) will not download. Fix: \`hf auth login\` in your terminal"
+  fi
+  command -v rsync >/dev/null 2>&1 && echo "ok    rsync" || { echo "MISS  rsync"; ok=0; }
+  [ "$ok" = 1 ] && echo "ready" || { echo "not ready"; return 1; }
+}
+
+cmd_prices() {
+  need_sky
+  local gpus=("$@"); [ ${#gpus[@]} -gt 0 ] || gpus=(H100 H200-SXM B200)
+  local g
+  for g in "${gpus[@]}"; do "$SKY" gpus list "$g" --infra runpod 2>/dev/null | awk -v n="$g" 'NR==1 || ($1 == n && $2 ~ /^1(\.0)?$/)'; echo; done
+}
+
+cmd_status() {
+  need_sky
+  "$SKY" status || true
+  [ -s "$LEDGER" ] || { echo; echo "gk: no machines launched by gk on record"; return 0; }
+  echo; echo "gk deadlines (job limit + setup allowance + idle window):"
+  local now; now=$(date +%s)
+  local live; live="$(live_clusters)"
+  awk -F'\t' -v now="$now" -v grace="$SETUP_GRACE_MIN" -v live="$live" '
+    BEGIN { n = split(live, L, "\n"); for (i = 1; i <= n; i++) up[L[i]] = 1 }
+    { deadline = $2 + $3 * 3600 + (grace + $4) * 60; left = int((deadline - now) / 60)
+      state = ($1 in up) ? "running" : "gone"
+      flag = (state == "running" && left < 0) ? "  OVERDUE: run gk reap" : ""
+      printf "  %-24s %-8s %5s min left  (%sh job, %s min idle)%s\n", $1, state, left, $3, $4, flag }' "$LEDGER"
+}
+
+cmd_logs() {
+  need_sky; [ $# -ge 1 ] || die "usage: gk logs NAME [--no-follow]"
+  local name="$1"; shift; [[ "$name" == "$PREFIX"* ]] || name="$PREFIX$name"
+  "$SKY" logs "$name" "$@"
+}
+
+cmd_cost() { need_sky; "$SKY" cost-report; }
+
+# ---------------------------------------------------------------- plan / launch
+
+parse_launch_args() {
+  TASK=""; NAME=""; HOURS=""; IDLE="$DEFAULT_IDLE"; GPUS=""; APPROVED=0; ALLOW_LONG=0; ALLOW_MULTI=0
+  ENVS=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --name) NAME="${2:-}"; shift 2 ;;
+      --hours) HOURS="${2:-}"; shift 2 ;;
+      --idle) IDLE="${2:-}"; shift 2 ;;
+      --gpus) GPUS="${2:-}"; shift 2 ;;
+      --env) ENVS+=("${2:-}"); shift 2 ;;
+      --approved) APPROVED=1; shift ;;
+      --allow-long) ALLOW_LONG=1; shift ;;
+      --allow-multi-gpu) ALLOW_MULTI=1; shift ;;
+      -y|--yes) die "gk has no --yes; launching needs --approved, given only after the user said yes" ;;
+      -*) die "unknown option $1" ;;
+      *) [ -z "$TASK" ] || die "only one task file"; TASK="$1"; shift ;;
+    esac
+  done
+  [ -n "$TASK" ] || die "no task file given"
+  [ -f "$TASK" ] || die "task file not found: $TASK"
+  [[ "$IDLE" =~ ^[0-9]+$ ]] && [ "$IDLE" -ge 5 ] && [ "$IDLE" -le 120 ] || die "--idle must be 5..120 minutes"
+  if [ -n "$HOURS" ]; then
+    [[ "$HOURS" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "--hours must be a number"
+    awk -v h="$HOURS" 'BEGIN{exit !(h > 0)}' || die "--hours must be above 0"
+    if [ "$ALLOW_LONG" = 0 ] && awk -v h="$HOURS" -v m="$HOURS_LIMIT" 'BEGIN{exit !(h > m)}'; then
+      die "--hours $HOURS is above the $HOURS_LIMIT h limit; pass --allow-long only if the user asked for a longer run"
+    fi
+  fi
+  local e
+  for e in ${ENVS[@]+"${ENVS[@]}"}; do
+    [[ "$e" == *=* ]] || die "--env needs KEY=VALUE (got $e)"
+    case "${e%%=*}" in *TOKEN*|*KEY*|*SECRET*|*PASSWORD*) die "secrets never go in --env; use the task's secrets: block" ;; esac
+  done
+}
+
+prepare_task() {
+  # The guarded copy lives outside the repo. SkyPilot resolves workdir and file_mounts
+  # relative to the current directory, not the YAML's, so this changes nothing for them.
+  mkdir -p "$GK_STATE/tasks"
+  PREPARED="$GK_STATE/tasks/${NAME:-plan}-$(basename "$TASK")"
+  local args=("$TASK" --hours "${HOURS:-1}" --out "$PREPARED")
+  [ -z "$GPUS" ] || args+=(--gpus "$GPUS")
+  INFO="$("$(sky_python)" -I "$GK_ROOT/bin/gk_task.py" "${args[@]}")" || exit 2
+  MAX_GPUS="$(printf '%s' "$INFO" | sed -E 's/.*"max_gpus": *([0-9]+).*/\1/')"
+  HF_REPO_SET="$(printf '%s' "$INFO" | sed -E 's/.*"hf_repo": *"([^"]*)".*/\1/')"
+  SECRETS="$(printf '%s' "$INFO" | sed -E 's/.*"secrets": *\[([^]]*)\].*/\1/' | tr -d '" ' | tr ',' ' ')"
+  GPU_OPTIONS="$(printf '%s' "$INFO" | sed -E 's/.*"gpu_options": *\[([^]]*)\].*/\1/' | tr -d '" ' | tr ',' ' ')"
+  local e
+  for e in ${ENVS[@]+"${ENVS[@]}"}; do [ "${e%%=*}" != HF_REPO ] || HF_REPO_SET="${e#*=}"; done
+  if [ "${MAX_GPUS:-1}" -gt 1 ] && [ "$ALLOW_MULTI" = 0 ]; then
+    die "task asks for $MAX_GPUS GPUs; pass --allow-multi-gpu only if the user asked for that"
+  fi
+}
+
+sky_args() {
+  SKY_ARGS=(-i "$IDLE" --down --env "GK_MAX_HOURS=${HOURS:-1}h")
+  [ -z "$GPUS" ] || SKY_ARGS+=(--gpus "$GPUS")
+  local e s
+  for e in ${ENVS[@]+"${ENVS[@]}"}; do SKY_ARGS+=(--env "$e"); done
+  for s in $SECRETS; do SKY_ARGS+=(--secret "$s"); done   # value comes from local env, never argv
+}
+
+check_secrets_present() {
+  local s
+  for s in $SECRETS; do
+    [ "$s" != HF_TOKEN ] || load_hf_token
+    [ -n "${!s:-}" ] || die "secret $s is not set locally (for HF_TOKEN: the user runs \`hf auth login\`)"
+  done
+}
+
+persistence_note() {
+  if [ -n "$HF_REPO_SET" ]; then
+    echo "results: pushed to the Hugging Face repo $HF_REPO_SET (private) as training saves"
+  else
+    echo "results: NOT saved anywhere off the machine. Run \`gk pull $1\` within $IDLE min of the job ending,"
+    echo "         or they are deleted with the machine. Set HF_REPO to save them automatically."
+  fi
+}
+
+price_of() {  # price_of GPU COUNT -> RunPod on-demand $/h from SkyPilot's catalog (empty if unknown)
+  "$SKY" gpus list "$1" --infra runpod 2>/dev/null | awk -v n="$1" -v q="$2" \
+    '!found && $1 == n && $2 + 0 == q + 0 { for (i = 3; i < NF; i++) if ($i == "$") { print $(i + 1); found = 1; break } }' \
+    || true   # read all input: sky exits non-zero if the pipe closes early, and pipefail would abort
+}
+
+cmd_plan() {
+  need_sky; parse_launch_args "$@"
+  [ -n "$HOURS" ] || die "--hours is required: the job's hard time limit (a cap, not a target)"
+  prepare_task; load_hf_token; sky_args
+  echo "task:    $TASK  (checked; guarded copy: $PREPARED)"
+  echo "limits:  job killed after $HOURS h; machine deleted after $IDLE idle min"
+  persistence_note "${NAME:-NAME}"
+  echo
+  echo "catalog prices (RunPod on-demand; SkyPilot picks the cheapest available option):"
+  local opt g q p worst=""
+  for opt in $GPU_OPTIONS; do
+    g="${opt%%:*}"; q="${opt#*:}"; [ "$q" != "$opt" ] || q=1
+    p="$(price_of "$g" "$q")"
+    if [ -n "$p" ]; then
+      printf '  %-14s $%s/h\n' "$g:$q" "$p"
+      worst="$(awk -v a="${worst:-0}" -v b="$p" 'BEGIN{print (b > a) ? b : a}')"
+    else
+      printf '  %-14s price unknown (not in the RunPod catalog?)\n' "$g:$q"
+    fi
+  done
+  local extra=$((SETUP_GRACE_MIN + IDLE))
+  if [ -n "$worst" ]; then
+    awk -v p="$worst" -v h="$HOURS" -v m="$extra" 'BEGIN {
+      printf "MAX COST: $%.2f  (= $%s/h, the priciest option, x (%s h + %d min setup and idle))\n", p * (h + m / 60), p, h, m }'
+  else
+    echo "MAX COST: unknown; no price found. Do not launch until you can tell the user a number."
+  fi
+  echo "(plus disk storage for the machine's lifetime, a few cents for a few hours)"
+  echo
+  echo "SkyPilot dry run (checks the account and availability; nothing is rented):"
+  local out rc=0
+  out="$("$SKY" launch --dryrun -y -c "${NAME:-gk-plan}" "$PREPARED" "${SKY_ARGS[@]}" 2>&1)" || rc=$?
+  printf '%s\n' "$out" | grep -vE '^\s*$' | tail -20 || true
+  if [ "$rc" -ne 0 ]; then
+    echo
+    echo "gk: dry run FAILED (exit $rc). The prices above are from the catalog; launching will not work"
+    echo "    until this is fixed. Run gk doctor; a missing account is fixed by the user (gk login)."
+    exit 3
+  fi
+}
+
+cmd_launch() {
+  need_sky; parse_launch_args "$@"
+  [ -n "$NAME" ] || die "--name is required (it gets the $PREFIX prefix)"
+  [ -n "$HOURS" ] || die "--hours is required: the job's hard time limit"
+  [[ "$NAME" == "$PREFIX"* ]] || NAME="$PREFIX$NAME"
+  [[ "$NAME" =~ ^gk-[a-z0-9-]{1,30}$ ]] || die "name must be lowercase letters, digits and dashes (max 30)"
+  if [ "$APPROVED" = 0 ]; then
+    if [ -t 0 ] && [ -t 1 ]; then
+      printf 'This rents a GPU and costs money. Run `gk plan` first to see the price. Type yes to launch: '
+      local ans; read -r ans; [ "$ans" = yes ] || die "not launched"
+    else
+      die "not launched: launching costs money. Show the user \`gk plan\` output and get an explicit yes, then add --approved"
+    fi
+  fi
+  ledger_has "$NAME" && live_clusters | grep -qx "$NAME" && die "$NAME is already running; use another --name or gk down $NAME"
+  prepare_task; check_secrets_present; sky_args
+  persistence_note "$NAME"
+  ledger_del "$NAME"; ledger_add "$NAME" "$(date +%s)" "$HOURS" "$IDLE" "$TASK"
+  note "launching $NAME (job limit ${HOURS}h, autodown after ${IDLE} idle min)."
+  note "this command blocks through provisioning and setup (often 5-15 min), then returns while the job runs."
+  "$SKY" launch -y -d -c "$NAME" "$PREPARED" "${SKY_ARGS[@]}"
+  echo
+  echo "gk: launched $NAME. Follow: gk logs $NAME   Status: gk status   Stop now: gk down $NAME"
+}
+
+# ---------------------------------------------------------------- cleanup
+
+cmd_pull() {
+  [ $# -ge 1 ] || die "usage: gk pull NAME [REMOTE_DIR] [LOCAL_DIR]"
+  local name="$1" remote="${2:-outputs/}" local_dir="${3:-./outputs/$1}"
+  [[ "$name" == "$PREFIX"* ]] || name="$PREFIX$name"
+  mkdir -p "$local_dir"
+  # SkyPilot writes an ssh alias for each cluster; the job runs in ~/sky_workdir.
+  case "$remote" in /*|"~"*) ;; *) remote="sky_workdir/$remote" ;; esac
+  rsync -az "$name:$remote" "$local_dir/" && echo "gk: copied $name:$remote -> $local_dir"
+}
+
+cmd_down() {
+  need_sky; [ $# -ge 1 ] || die "usage: gk down NAME"
+  local name="$1"; [[ "$name" == "$PREFIX"* ]] || name="$PREFIX$name"
+  ledger_has "$name" || die "$name was not launched by gk; refusing (delete it yourself with sky down if it is yours)"
+  "$SKY" down -y "$name"
+  ledger_del "$name"
+  echo "gk: $name deleted; billing for it has stopped"
+}
+
+cmd_reap() {
+  need_sky
+  [ -s "$LEDGER" ] || { echo "gk: nothing on record"; return 0; }
+  local now; now=$(date +%s)
+  local live; live="$(live_clusters)"
+  local overdue n
+  overdue="$(awk -F'\t' -v now="$now" -v grace="$SETUP_GRACE_MIN" \
+    '{ if (now > $2 + $3 * 3600 + (grace + $4) * 60) print $1 }' "$LEDGER")"
+  for n in $overdue; do
+    if printf '%s\n' "$live" | grep -qx "$n"; then
+      note "$n is past its deadline; deleting"; "$SKY" down -y "$n"
+    fi
+    ledger_del "$n"
+  done
+  echo "gk: reap done"
+}
+
+cmd_login() {
+  [ -t 0 ] || die "gk login is for the user, in their own terminal (it asks for the RunPod API key)"
+  local real; real="$(readlink "$SKY" 2>/dev/null || echo "$SKY")"
+  local runpod; runpod="$(dirname "$real")/runpod"
+  [ -x "$runpod" ] || die "RunPod support missing: uv tool install --python 3.12 --force 'skypilot[runpod]'"
+  echo "Create a key at https://www.runpod.io/console/user/settings (API Keys). Paste it below."
+  echo "Tip: in RunPod billing, turn auto top-up off so your credit balance is a hard spending cap."
+  "$runpod" config
+  "$SKY" check runpod
+}
+
+main() {
+  local cmd="${1:-help}"; [ $# -eq 0 ] || shift
+  case "$cmd" in
+    doctor) cmd_doctor "$@" ;;
+    prices) cmd_prices "$@" ;;
+    plan) cmd_plan "$@" ;;
+    launch) cmd_launch "$@" ;;
+    status) cmd_status "$@" ;;
+    logs) cmd_logs "$@" ;;
+    pull) cmd_pull "$@" ;;
+    down) cmd_down "$@" ;;
+    reap) cmd_reap "$@" ;;
+    cost) cmd_cost "$@" ;;
+    login) cmd_login "$@" ;;
+    help|-h|--help) usage ;;
+    *) usage >&2; exit 2 ;;
+  esac
+}
+
+main "$@"

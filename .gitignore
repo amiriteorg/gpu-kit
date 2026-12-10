@@ -1,0 +1,7 @@
+outputs/
+tasks/.gk-*.yaml
+.env
+.env.*
+__pycache__/
+*.pyc
+.venv/
