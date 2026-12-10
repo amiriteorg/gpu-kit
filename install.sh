@@ -7,7 +7,8 @@
 # What it does (nothing else):
 #   1. installs uv if missing, then SkyPilot with RunPod support (pinned) as a uv tool
 #   2. puts the kit at --dir (default ~/.local/share/gpu-kit) unless run from a checkout
-#   3. links `gk` into ~/.local/bin
+#   3. links the command into ~/.local/bin as `gpukit` (always) and `gk` (short name; Oh My Zsh's
+#      git plugin aliases gk to gitk, so instructions use gpukit)
 #   4. tells each agent found (or named with --agents) that the kit exists:
 #        claude  ~/.claude/skills/gpu-kit/SKILL.md
 #        codex   ~/.codex/skills/gpu-kit/SKILL.md
@@ -58,7 +59,9 @@ remove_if_ours() {  # remove_if_ours DIR: delete DIR only if gpu-kit wrote it
 }
 
 if [ "$UNINSTALL" = 1 ]; then
-  if [ -L "$BIN/gk" ]; then rm -f "$BIN/gk"; say "removed $BIN/gk"; fi
+  for n in gpukit gk; do
+    if [ -L "$BIN/$n" ] && case "$(readlink "$BIN/$n")" in */bin/gk) true ;; *) false ;; esac; then rm -f "$BIN/$n"; say "removed $BIN/$n"; fi
+  done
   remove_if_ours "$CLAUDE_SKILL"; remove_if_ours "$CODEX_SKILL"; remove_if_ours "$GEMINI_EXT"
   say "done. SkyPilot, ~/.runpod, ~/.sky, ~/.gpu-kit and the kit folder were kept."
   echo "    To remove those too: uv tool uninstall skypilot; rm -rf ~/.sky ~/.gpu-kit; and delete the kit folder."
@@ -98,13 +101,25 @@ else
 fi
 chmod +x "$KIT/bin/gk"
 
-# 3. gk on PATH
+# 3. the command on PATH, as gpukit and gk
 mkdir -p "$BIN"
-if [ -e "$BIN/gk" ] && [ ! -L "$BIN/gk" ]; then
-  warn "$BIN/gk exists and is not a link; left alone. Use $KIT/bin/gk"
-else
-  ln -sfn "$KIT/bin/gk" "$BIN/gk"; say "linked $BIN/gk -> $KIT/bin/gk"
-fi
+for n in gpukit gk; do
+  if [ -e "$BIN/$n" ] && [ ! -L "$BIN/$n" ]; then
+    warn "$BIN/$n exists and is not a link; left alone"
+  else
+    ln -sfn "$KIT/bin/gk" "$BIN/$n"; say "linked $BIN/$n -> $KIT/bin/gk"
+  fi
+done
+for sh_name in zsh bash; do
+  command -v "$sh_name" >/dev/null 2>&1 || continue
+  case "$sh_name" in
+    zsh)  kind=$(zsh -ic 'whence -w gk' </dev/null 2>/dev/null | tail -n 1) ;;
+    bash) kind=$(bash -ic 'type -t gk' </dev/null 2>/dev/null | tail -n 1) ;;
+  esac
+  case "$kind" in *alias*|*function*)
+    warn "in $sh_name, gk is already a shell alias/function of yours (Oh My Zsh: gitk); use gpukit instead" ;;
+  esac
+done
 
 # 4. agents
 if [ "$AGENTS" = auto ]; then
@@ -143,8 +158,8 @@ if "$KIT/bin/gk" doctor >/dev/null 2>&1; then
   say "ready. Restart your agent, then ask it for GPU work."
 else
   say "installed. One step left, in your own terminal (not an agent chat):"
-  echo "    gk login        # paste your RunPod API key; it stays in ~/.runpod"
-  echo "    gk doctor       # should end with: ready"
+  echo "    gpukit login    # paste your RunPod API key; it stays in ~/.runpod"
+  echo "    gpukit doctor   # should end with: ready"
   echo "    Tip: turn off auto top-up in RunPod billing so your credit balance caps spending."
 fi
 echo "    Other agents (Cursor, Aider, ...): tell them to read $KIT/AGENTS.md"

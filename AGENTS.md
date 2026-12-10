@@ -7,8 +7,8 @@ Everything goes through `./bin/gk`. Read this file fully before running anything
 Works with any coding agent that can run shell commands: Codex and Cursor read this file directly,
 Claude Code through `CLAUDE.md`, Gemini CLI through `GEMINI.md`. Only Claude Code also gets the hard
 blocks in `.claude/settings.json`; every other agent must follow the rules below by itself.
-`bin/gk` works from any directory; it finds the kit from its own path. After `./install.sh`, plain `gk`
-on PATH is the same command. Installing on a new machine: follow `INSTALL.md`.
+`bin/gk` works from any directory; it finds the kit from its own path. After `./install.sh`, `gpukit` on PATH
+is the same command; use it instead of bare `gk`, which Oh My Zsh aliases to gitk. Installing on a new machine: follow `INSTALL.md`.
 
 ## The one tool: `./bin/gk`
 

@@ -12,7 +12,8 @@ git clone <this repo> gpu-kit && cd gpu-kit && ./install.sh
 curl -fsSL <raw URL of install.sh> | sh -s -- --repo <git URL>
 ```
 
-This installs uv and SkyPilot (with RunPod support) if needed, links `gk` into `~/.local/bin`, and
+This installs uv and SkyPilot (with RunPod support) if needed, links the command into `~/.local/bin` as
+`gpukit` and `gk` (Oh My Zsh aliases `gk` to gitk, so type `gpukit` there), and
 registers the kit with the agents on the machine: a Claude Code skill, a Codex skill and a Gemini CLI
 extension (`--agents claude,codex,gemini|none` to choose). Any other agent: point it at `AGENTS.md`.
 Or just tell your agent: "Read INSTALL.md in <repo> and follow it."
@@ -20,9 +21,9 @@ Or just tell your agent: "Read INSTALL.md in <repo> and follow it."
 Then, in your own terminal (keys never go through an agent):
 
 ```sh
-gk login     # paste your RunPod API key; it stays in ~/.runpod
+gpukit login    # paste your RunPod API key; it stays in ~/.runpod
 hf auth login   # optional: gated models + saving results to Hugging Face
-gk doctor    # should end with "ready"
+gpukit doctor   # should end with "ready"
 ```
 
 In RunPod's billing settings, turn auto top-up off: your credit balance is then a hard spending cap,

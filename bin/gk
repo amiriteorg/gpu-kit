@@ -94,7 +94,7 @@ cmd_doctor() {
       echo "FAIL  RunPod key present but SkyPilot rejects it; run: gk login"; ok=0
     fi
   else
-    echo "MISS  RunPod account: the user runs \`$GK_ROOT/bin/gk login\` in their own terminal"; ok=0
+    echo "MISS  RunPod account: the user runs \`gpukit login\` (or $GK_ROOT/bin/gk login) in their own terminal"; ok=0
   fi
   if [ -n "${HF_TOKEN:-}" ] || [ -s "${HF_HOME:-$HOME/.cache/huggingface}/token" ]; then
     echo "ok    Hugging Face token available (needed for gated models and saving results to the Hub)"
