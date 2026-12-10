@@ -153,7 +153,7 @@ done
 
 # 5. what is left for the user
 echo
-case ":$PATH:" in *":$BIN:"*) ;; *) warn "$BIN is not on your PATH; add it, or call $BIN/gk" ;; esac
+case ":$PATH:" in *":$BIN:"*) ;; *) warn "$BIN is not on your PATH; add it, or call $BIN/gpukit" ;; esac
 if "$KIT/bin/gk" doctor >/dev/null 2>&1; then
   say "ready. Restart your agent, then ask it for GPU work."
 else
