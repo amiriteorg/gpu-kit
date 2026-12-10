@@ -3,7 +3,12 @@
 # Run `gk help` for commands. Rules for agents: AGENTS.md.
 set -euo pipefail
 
-GK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+_self="${BASH_SOURCE[0]}"
+while [ -L "$_self" ]; do   # follow symlinks (installer links gk into ~/.local/bin)
+  _dir="$(cd "$(dirname "$_self")" && pwd)"; _self="$(readlink "$_self")"
+  case "$_self" in /*) ;; *) _self="$_dir/$_self" ;; esac
+done
+GK_ROOT="$(cd "$(dirname "$_self")/.." && pwd)"
 GK_STATE="${GK_STATE:-$HOME/.gpu-kit}"
 LEDGER="$GK_STATE/clusters.tsv"         # name<TAB>launched_epoch<TAB>hours<TAB>idle_min<TAB>task
 HOURS_LIMIT="${GK_HOURS_LIMIT:-8}"      # longest job gk launches without --allow-long

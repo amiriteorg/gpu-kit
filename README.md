@@ -4,13 +4,25 @@ Rent an H100-class GPU on RunPod for a few hours, run a fine-tune, get the resul
 the machine is deleted. Built on [SkyPilot](https://github.com/skypilot-org/skypilot) (Apache-2.0),
 with guardrails so an AI agent can drive it safely. Agents: read [AGENTS.md](AGENTS.md).
 
-## One-time setup (you, in your terminal)
+## Install (any Mac or Linux machine, any agent)
 
 ```sh
-uv tool install --python 3.12 'skypilot[runpod]'   # already done on this Mac (0.14.3)
-~/.t3/projects/gpu-kit/bin/gk login                # paste your RunPod API key; it stays in ~/.runpod
-hf auth login                                      # optional: gated models + saving results to the Hub
-~/.t3/projects/gpu-kit/bin/gk doctor               # should end with "ready"
+git clone <this repo> gpu-kit && cd gpu-kit && ./install.sh
+# or, without cloning first:
+curl -fsSL <raw URL of install.sh> | sh -s -- --repo <git URL>
+```
+
+This installs uv and SkyPilot (with RunPod support) if needed, links `gk` into `~/.local/bin`, and
+registers the kit with the agents on the machine: a Claude Code skill, a Codex skill and a Gemini CLI
+extension (`--agents claude,codex,gemini|none` to choose). Any other agent: point it at `AGENTS.md`.
+Or just tell your agent: "Read INSTALL.md in <repo> and follow it."
+
+Then, in your own terminal (keys never go through an agent):
+
+```sh
+gk login     # paste your RunPod API key; it stays in ~/.runpod
+hf auth login   # optional: gated models + saving results to Hugging Face
+gk doctor    # should end with "ready"
 ```
 
 In RunPod's billing settings, turn auto top-up off: your credit balance is then a hard spending cap,
@@ -37,4 +49,5 @@ bin/gk pull   qwen-ft && bin/gk down qwen-ft
 - gk only deletes machines it launched (named `gk-*`, listed in `~/.gpu-kit/clusters.tsv`).
 - Task files can't contain keys; secrets come from your local logins.
 
-Uninstall: `uv tool uninstall skypilot`, delete this folder and `~/.gpu-kit`, `~/.sky`, `~/.runpod`.
+Uninstall: `./install.sh --uninstall` removes the `gk` link and agent files it wrote. To remove everything:
+also `uv tool uninstall skypilot`, and delete this folder, `~/.gpu-kit`, `~/.sky` and `~/.runpod`.

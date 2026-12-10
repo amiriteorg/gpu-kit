@@ -1,0 +1,21 @@
+---
+name: gpu-kit
+description: Rent a cloud GPU (H100, H200, B200 on RunPod via SkyPilot) for a short job such as fine-tuning, training or a GPU benchmark, with hard cost and time limits. Use when the user wants to run something on a GPU, fine-tune a model, check GPU prices, or see, stop or clean up rented GPU machines.
+---
+
+# gpu-kit
+
+The kit is installed at `{{KIT}}`. Its command is `gk` (also `{{KIT}}/bin/gk`).
+
+Before running any `gk` command in a session, read `{{KIT}}/AGENTS.md` in full and follow its rules.
+The ones that matter most:
+
+- **Money:** never run `gk launch` without first showing the user `gk plan` output (GPUs, $/h, MAX COST)
+  and getting an explicit yes for that launch. Only then add `--approved`.
+- **Do not bypass gk:** no `sky launch`, `sky exec`, `sky start`, `sky jobs launch`, `sky serve up`, `sky autostop`.
+- **Secrets:** never ask for keys in chat, never read `~/.runpod/`, `~/.cache/huggingface/token` or `.env`
+  files. Missing account: tell the user to run `gk login` (RunPod) or `hf auth login` in their own terminal.
+- **Clean up:** results saved (`HF_REPO` or `gk pull`), then `gk down NAME`; check `gk status` before you finish.
+
+Start with `gk doctor`. Task templates are in `{{KIT}}/tasks/`; run `gk` from the directory the task's
+`workdir` refers to.

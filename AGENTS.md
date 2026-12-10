@@ -7,7 +7,8 @@ Everything goes through `./bin/gk`. Read this file fully before running anything
 Works with any coding agent that can run shell commands: Codex and Cursor read this file directly,
 Claude Code through `CLAUDE.md`, Gemini CLI through `GEMINI.md`. Only Claude Code also gets the hard
 blocks in `.claude/settings.json`; every other agent must follow the rules below by itself.
-`bin/gk` works from any directory; it finds the kit from its own path.
+`bin/gk` works from any directory; it finds the kit from its own path. After `./install.sh`, plain `gk`
+on PATH is the same command. Installing on a new machine: follow `INSTALL.md`.
 
 ## The one tool: `./bin/gk`
 
@@ -84,6 +85,7 @@ relative to the directory you run gk from.
 ## Checks
 
 - `./tests/test_gk.sh`: guardrail tests, offline (a fake `sky`); run after any change to `bin/`.
+- `./tests/test_install.sh`: installer tests in a throwaway HOME (no downloads).
 - `./tests/smoke_train.sh`: CPU smoke test of `train/finetune_lora.py` with the pinned versions and a tiny
   model. First run downloads a few GB (torch and friends) into a temp venv and takes a few minutes.
 - `data/train.jsonl` has 12 examples: it tests the pipeline end to end, it is not a real training set.
@@ -91,6 +93,8 @@ relative to the directory you run gk from.
 ## Layout
 
 ```
+install.sh          installer (deps, gk on PATH, agent skills)   INSTALL.md   install steps for agents
+agents/SKILL.md.tmpl  the skill/context file the installer writes for each agent
 bin/gk              the CLI (bash)            bin/gk_task.py   task checks + time-limit wrapper
 tasks/*.yaml        SkyPilot tasks            train/           training scripts + pinned requirements
 data/train.jsonl    tiny example dataset      tests/           test_gk.sh, smoke_train.sh
