@@ -5,17 +5,12 @@ SkyPilot. Follow these steps in order, run the commands yourself, and tell the u
 
 ## 1. Install
 
-From a checkout of the kit:
-
 ```sh
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/amiriteorg/gpu-kit/main/install.sh | sh
 ```
 
-Without a checkout (the user gives you the repository URL):
-
-```sh
-curl -fsSL <raw URL of install.sh> | sh -s -- --repo <git URL>
-```
+This clones https://github.com/amiriteorg/gpu-kit into `~/.local/share/gpu-kit`. From an existing checkout, run `./install.sh`
+instead. Read the script first if your rules require it; it is short and commented.
 
 It installs uv if missing, SkyPilot 0.14.3 with RunPod support, links the command into `~/.local/bin` as `gpukit` (and `gk`), and
 registers the kit with the agents it finds (Claude Code skill, Codex skill, Gemini CLI extension).

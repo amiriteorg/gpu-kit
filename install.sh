@@ -2,7 +2,7 @@
 # gpu-kit installer: macOS or Linux (Windows: inside WSL).
 #
 #   ./install.sh                         from a checkout of the kit
-#   curl -fsSL <raw-url>/install.sh | sh -s -- --repo <git-url>
+#   curl -fsSL https://raw.githubusercontent.com/amiriteorg/gpu-kit/main/install.sh | sh
 #
 # What it does (nothing else):
 #   1. installs uv if missing, then SkyPilot with RunPod support (pinned) as a uv tool
@@ -18,14 +18,14 @@
 #
 # Options:
 #   --agents LIST   comma list of claude,codex,gemini; auto (default: those installed) or none
-#   --repo URL      git URL to clone when not run from a checkout (or set GK_REPO)
+#   --repo URL      git URL to clone when not run from a checkout (default https://github.com/amiriteorg/gpu-kit, or GK_REPO)
 #   --dir PATH      where to clone (default ~/.local/share/gpu-kit)
 #   --skip-deps     do not install uv or SkyPilot
 #   --uninstall     remove the gk link and the agent files (keeps SkyPilot and your keys)
 set -eu
 
 SKYPILOT_SPEC="skypilot[runpod]==0.14.3"
-AGENTS="auto"; REPO="${GK_REPO:-}"; DIR="${GK_DIR:-$HOME/.local/share/gpu-kit}"
+AGENTS="auto"; REPO="${GK_REPO:-https://github.com/amiriteorg/gpu-kit.git}"; DIR="${GK_DIR:-$HOME/.local/share/gpu-kit}"
 SKIP_DEPS=0; UNINSTALL=0
 BIN="${XDG_BIN_HOME:-$HOME/.local/bin}"
 

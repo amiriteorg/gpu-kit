@@ -7,16 +7,16 @@ with guardrails so an AI agent can drive it safely. Agents: read [AGENTS.md](AGE
 ## Install (any Mac or Linux machine, any agent)
 
 ```sh
-git clone <this repo> gpu-kit && cd gpu-kit && ./install.sh
-# or, without cloning first:
-curl -fsSL <raw URL of install.sh> | sh -s -- --repo <git URL>
+curl -fsSL https://raw.githubusercontent.com/amiriteorg/gpu-kit/main/install.sh | sh
+# or from a clone:
+git clone https://github.com/amiriteorg/gpu-kit.git && cd gpu-kit && ./install.sh
 ```
 
 This installs uv and SkyPilot (with RunPod support) if needed, links the command into `~/.local/bin` as
 `gpukit` and `gk` (Oh My Zsh aliases `gk` to gitk, so type `gpukit` there), and
 registers the kit with the agents on the machine: a Claude Code skill, a Codex skill and a Gemini CLI
 extension (`--agents claude,codex,gemini|none` to choose). Any other agent: point it at `AGENTS.md`.
-Or just tell your agent: "Read INSTALL.md in <repo> and follow it."
+Or just tell your agent: "Fetch https://raw.githubusercontent.com/amiriteorg/gpu-kit/main/INSTALL.md and follow it."
 
 Then, in your own terminal (keys never go through an agent):
 

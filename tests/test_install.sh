@@ -64,8 +64,8 @@ if git -C "$ROOT" rev-parse HEAD >/dev/null 2>&1; then
   ( cd "$T" && sh "$T/install.sh" --skip-deps --agents none --repo "file://$ROOT" --dir "$T/kit" ) >/dev/null 2>&1
   check "clone: kit cloned to --dir"        '[ -x "$T/kit/bin/gk" ] && [ -f "$T/kit/AGENTS.md" ]'
   check "clone: gk links to the clone"      '[ "$(readlink "$HOME/.local/bin/gk")" = "$T/kit/bin/gk" ]'
-  out="$( cd "$T" && sh "$T/install.sh" --skip-deps --agents none 2>&1 )"; rc=$?
-  [ $rc -ne 0 ] && [[ "$out" == *"--repo"* ]] && ok "no checkout and no --repo: clear error" || bad "missing --repo not caught" "$out"
+  grep -q 'REPO="${GK_REPO:-https://github.com/amiriteorg/gpu-kit.git}"' "$T/install.sh" \
+    && ok "default repo is the public GitHub URL" || bad "default repo URL missing"
 fi
 
 echo; echo "$pass passed, $fail failed"
